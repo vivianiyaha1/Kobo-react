@@ -76,7 +76,7 @@ export async function adminRoute(req, path, m, url, b) {
     return json({ ok: true });
   }
   if (m === "GET" && path === "/payments") {
-    const list = (await all(store("payments"), 500)).map(({ key, ...p }) => ({ reference: key, ...p, kobo: p.kobo || PLANS[p.plan]?.kobo })).sort((a, c) => (c.at || 0) - (a.at || 0));
+    const list = (await all(store("payments"), 500)).map(({ key, ...p }) => ({ reference: key, ...p, kobo: p.kobo ?? PLANS[p.plan]?.kobo })).sort((a, c) => (c.at || 0) - (a.at || 0));
     return json({ payments: list, role });
   }
   if (m === "POST" && path === "/payments/refund") {
@@ -90,7 +90,7 @@ export async function adminRoute(req, path, m, url, b) {
     if (!r.ok || d.status === false) throw new HttpError(502, d.message || "Paystack refused the refund");
     rec.refunded = Date.now(); await pays.setJSON(ref, rec);
     const u = await users.get(rec.uid, { type: "json" });
-    if (u && PLANS[rec.plan]) { u.paidUntil = Math.max(0, (u.paidUntil || 0) - PLANS[rec.plan].days * DAY); await users.setJSON(u.phone, u); }
+    if (u && PLANS[rec.plan]) { u.paidUntil = Math.max(0, (u.paidUntil || 0) - PLANS[rec.plan].days * DAY); if (rec.credit) u.refCredit = (u.refCredit || 0) + rec.credit; await users.setJSON(u.phone, u); }
     await track("admin_refund", me, { phone: rec.uid, reference: ref, plan: rec.plan });
     return json({ ok: true });
   }
