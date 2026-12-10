@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
-import { DAY, PLANS, HttpError, env, store, json, str, num, phoneOf, activeUntil, addDays, pub, track, markActive, rateLimit, ipOf, staffCheck, sendSms, sendWhatsApp, sendPush, pushReady } from "./core.mjs";
+import { DAY, PLANS, TRIAL_DAYS, REFEREE_BONUS_DAYS, REFERRER_REWARD_DAYS, MIN_CHARGE_KOBO, applyCredit, HttpError, env, store, json, str, num, phoneOf, activeUntil, addDays, pub, track, markActive, rateLimit, ipOf, staffCheck, sendSms, sendWhatsApp, sendPush, pushReady } from "./core.mjs";
 
 const U = () => store("users");
 const userToken = (u) => jwt.sign({ sub: u.phone }, env("JWT_SECRET"), { expiresIn: "30d" });
@@ -25,9 +25,9 @@ export async function register(b, req) {
   if (code) {
     const r = await store("refs").get(code, { type: "json" });
     if (!r || r.phone === phone) throw new HttpError(400, "Referral code not found. Check it or leave it empty.");
-    referredBy = r.phone; bonus = 7;
+    referredBy = r.phone; bonus = REFEREE_BONUS_DAYS;
   }
-  const user = { phone, shop, hash: await bcrypt.hash(pw, 10), trialEnds: Date.now() + (14 + bonus) * DAY, paidUntil: 0, created: Date.now(), referredBy, refCode: refGen() };
+  const user = { phone, shop, hash: await bcrypt.hash(pw, 10), trialEnds: Date.now() + (TRIAL_DAYS + bonus) * DAY, paidUntil: 0, created: Date.now(), referredBy, refCode: refGen() };
   await U().setJSON(phone, user);
   await store("refs").setJSON(user.refCode, { phone });
   await track("signup", phone, { shop, referredBy });
@@ -258,23 +258,37 @@ export async function promoApply(c, b) {
 
 export async function billingInit(c, b, req) {
   ownerOnly(c);
-  if (!env("PAYSTACK_SECRET_KEY")) throw new HttpError(503, "Payments are not set up yet. Please contact support.");
   const p = PLANS[b.plan];
   if (!p) throw new HttpError(400, "Unknown plan");
-  let kobo = p.kobo, code = "";
+  let kobo = p.kobo, code = "", pr = null;
   if (b.code) {
-    const pr = await usablePromo(b.code, c.owner);
+    pr = await usablePromo(b.code, c.owner);
     if (pr.type !== "percent") throw new HttpError(400, "This code gives free days. Tap Apply to redeem it.");
-    kobo = Math.max(5000, Math.round((p.kobo * (100 - pr.value)) / 100)); code = pr.code;
+    kobo = Math.max(MIN_CHARGE_KOBO, Math.round((p.kobo * (100 - pr.value)) / 100)); code = pr.code;
   }
+  // Referral free days are deducted here, at subscription time (1 day = ₦100 off).
+  const credit = applyCredit(kobo, c.owner.refCredit || 0);
+  kobo = credit.kobo;
+
+  if (kobo === 0) { // the free days cover the whole pass: no card payment needed
+    c.owner.refCredit = (c.owner.refCredit || 0) - credit.use;
+    addDays(c.owner, p.days);
+    await U().setJSON(c.owner.phone, c.owner);
+    await store("payments").setJSON("kdc_" + crypto.randomUUID().replace(/-/g, ""), { uid: c.owner.phone, plan: b.plan, kobo: 0, credit: credit.use, code, at: Date.now() });
+    if (pr) await markPromo(pr, c.owner);
+    await track("payment", c.owner.phone, { kobo: 0, plan: b.plan, credit: credit.use });
+    return json({ granted: true, used: credit.use, user: pub(c.owner, c.owner) });
+  }
+
+  if (!env("PAYSTACK_SECRET_KEY")) throw new HttpError(503, "Payments are not set up yet. Please contact support.");
   const ref = "kd_" + crypto.randomUUID().replace(/-/g, "");
   const r = await fetch("https://api.paystack.co/transaction/initialize", {
     method: "POST", headers: { authorization: "Bearer " + env("PAYSTACK_SECRET_KEY"), "content-type": "application/json" },
-    body: JSON.stringify({ email: `${c.shop}@kobodesk.ng`, amount: kobo, currency: "NGN", reference: ref, callback_url: (env("SITE_URL") || new URL(req.url).origin) + "/", metadata: { uid: c.shop, plan: b.plan, code } }),
+    body: JSON.stringify({ email: `${c.shop}@kobodesk.ng`, amount: kobo, currency: "NGN", reference: ref, callback_url: (env("SITE_URL") || new URL(req.url).origin) + "/", metadata: { uid: c.shop, plan: b.plan, code, credit: credit.use } }),
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || !d.data) throw new HttpError(502, "Payment provider unavailable. Try again.");
-  await store("pending").setJSON(ref, { uid: c.shop, plan: b.plan, kobo, code, at: Date.now() });
+  await store("pending").setJSON(ref, { uid: c.shop, plan: b.plan, kobo, code, credit: credit.use, at: Date.now() });
   return json({ url: d.data.authorization_url });
 }
 async function applyPayment(ref) {
@@ -288,12 +302,13 @@ async function applyPayment(ref) {
   if (!owner) return null;
   const pays = store("payments");
   if (await pays.get(ref, { type: "json" })) return owner;
-  await pays.setJSON(ref, { uid: pend.uid, plan: pend.plan, kobo: pend.kobo, code: pend.code, at: Date.now() });
+  await pays.setJSON(ref, { uid: pend.uid, plan: pend.plan, kobo: pend.kobo, code: pend.code, credit: pend.credit || 0, at: Date.now() });
   addDays(owner, PLANS[pend.plan].days);
+  if (pend.credit) owner.refCredit = Math.max(0, (owner.refCredit || 0) - pend.credit); // referral free days spent on this pass
   if (owner.referredBy && !owner.refPaid) {
     owner.refPaid = true;
     const rr = await U().get(owner.referredBy, { type: "json" });
-    if (rr) { addDays(rr, 7); rr.refCount = (rr.refCount || 0) + 1; await U().setJSON(rr.phone, rr); await track("referral_reward", rr.phone, { from: owner.phone }); }
+    if (rr) { rr.refCredit = (rr.refCredit || 0) + REFERRER_REWARD_DAYS; rr.refCount = (rr.refCount || 0) + 1; await U().setJSON(rr.phone, rr); await track("referral_reward", rr.phone, { from: owner.phone }); }
   }
   await U().setJSON(owner.phone, owner);
   if (pend.code) { const p = await store("promos").get(pend.code, { type: "json" }); if (p) await markPromo(p, owner); }
