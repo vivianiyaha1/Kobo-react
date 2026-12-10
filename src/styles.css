@@ -201,3 +201,15 @@ h4{margin:24px 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.07
  *,*::before,*::after{animation:none!important;transition-duration:.01ms!important}
  .reveal{opacity:1;transform:none}.scene,.layer{transform:none}
 }
+
+/* ===== v2.1: passes, referral credit, support, invoice preview ===== */
+.price{max-width:900px}.tag{white-space:nowrap}
+.plans button{position:relative}
+.plans .save{position:absolute;top:-9px;right:12px;background:var(--a);color:#3b2300;font-size:10px;font-weight:800;padding:3px 9px;border-radius:99px;box-shadow:0 2px 0 #b45309}
+.plans .was{color:var(--mut);font-weight:500}.plans .used{color:var(--g7);font-weight:700;display:block;margin-top:2px}
+.refbox{background:var(--g0,#ecfdf5);border:1px solid var(--g1,#d1fae5);color:var(--g8,#065f46);border-radius:14px;padding:10px 12px;font-size:13px;margin:10px 0}
+.support{margin-top:22px;padding:16px;border-radius:20px;background:linear-gradient(160deg,#fff,#f0fdf7);border:1px solid #d1fae5;box-shadow:var(--sh)}
+.support h4{margin:0 0 4px}.support p{margin:0 0 12px;color:var(--mut);font-size:13px}.support small{display:block;margin-top:10px;color:var(--mut);text-align:center}
+.support .btn{text-align:center;text-decoration:none}
+.invprev{display:block;width:100%;height:auto;margin-top:14px;border-radius:10px;border:1px solid var(--bd);box-shadow:0 12px 30px -16px #0f172a66}
+.muted.small{font-size:12px}
