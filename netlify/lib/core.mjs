@@ -5,7 +5,28 @@ import crypto from "node:crypto";
 import webpush from "web-push";
 
 export const DAY = 864e5;
-export const PLANS = { weekly: { kobo: 35000, days: 7 }, monthly: { kobo: 150000, days: 30 } };
+/* ---- Pricing (kobo). Daily is the base rate; weekly = 7 x daily less 20%, monthly = 30 x daily less 30%. ---- */
+export const DAILY_KOBO = 10000; // ₦100
+export const PLANS = {
+  daily: { kobo: DAILY_KOBO, days: 1 },
+  weekly: { kobo: 56000, days: 7 }, // ₦560 (was ₦700 at the daily rate)
+  monthly: { kobo: 210000, days: 30 }, // ₦2,100 (was ₦3,000 at the daily rate)
+};
+export const TRIAL_DAYS = 7;
+export const REFEREE_BONUS_DAYS = 7; // extra trial days for someone who signs up with a referral code (set 0 to switch off)
+export const REFERRER_REWARD_DAYS = 1; // free days (₦100 each off the next pass) earned per referred shop that subscribes
+export const MIN_CHARGE_KOBO = 5000; // Paystack will not charge less than ₦50
+
+/** Spend referral free days against a price. Whole days only; never leaves a card charge below the minimum. */
+export function applyCredit(kobo, credit) {
+  let use = Math.min(Math.max(0, credit | 0), Math.ceil(kobo / DAILY_KOBO));
+  while (use > 0) {
+    const left = kobo - use * DAILY_KOBO;
+    if (left <= 0 || left >= MIN_CHARGE_KOBO) break;
+    use--;
+  }
+  return { use, kobo: Math.max(0, kobo - use * DAILY_KOBO) };
+}
 export const STAFF = {
   owner: { role: "admin", sha: "4628d2ad76ecd85d4f065915a1421000c7e9b30b2fc7ce08fd2bb4fae3363006" },
   staff: { role: "it", sha: "705f0d8924237efc74170cc4f11ae33f5cce63bb67d25d3701047c011e6a0358" },
@@ -47,7 +68,7 @@ const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(Str
 export const pub = (u, owner = u) => ({
   phone: u.phone, name: u.name || "", shop: owner.shop, address: owner.address || "", shopPhone: owner.shopPhone || "", role: u.role === "staff" ? "staff" : "owner",
   trialEnds: owner.trialEnds, paidUntil: owner.paidUntil || 0, active: activeUntil(owner) > Date.now(),
-  refCode: u.role === "staff" ? "" : owner.refCode || "", remind: !!owner.remind,
+  refCode: u.role === "staff" ? "" : owner.refCode || "", refCredit: u.role === "staff" ? 0 : owner.refCredit || 0, remind: !!owner.remind,
 });
 
 export async function authed(req) {
