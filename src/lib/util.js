@@ -42,3 +42,29 @@ export const parseAmount = (t) => {
   const m = String(t || "").match(/(?:₦|NGN|N)\s?(\d[\d,]*(?:\.\d+)?)/i);
   return m ? Math.round(parseFloat(m[1].replace(/,/g, ""))) : 0;
 };
+
+/** WhatsApp wants international digits only: 0803... becomes 234803... */
+export const waNumber = (p) => {
+  const d = String(p || "").replace(/\D/g, "");
+  if (!d) return "";
+  return d.startsWith("234") ? d : d.startsWith("0") ? "234" + d.slice(1) : d.length === 10 ? "234" + d : d;
+};
+
+/* ---- Passes. Keep in sync with PLANS in netlify/lib/core.mjs (the server is the source of truth). ---- */
+export const DAILY = 100; // ₦ per day
+export const TRIAL_DAYS = 7;
+export const PLAN_LIST = [
+  { id: "daily", name: "Daily pass", price: 100, days: 1, note: "1 day of full access" },
+  { id: "weekly", name: "Weekly pass", price: 560, days: 7, note: "7 days · save 20% (was ₦700)", save: "20% OFF" },
+  { id: "monthly", name: "Monthly pass", price: 2100, days: 30, note: "30 days · save 30% (was ₦3,000)", save: "30% OFF · BEST VALUE" },
+];
+
+/** What a pass costs after spending referral free days (1 day = ₦100). Mirrors applyCredit() on the server. */
+export function quote(price, credit = 0) {
+  let use = Math.min(Math.max(0, credit | 0), Math.ceil(price / DAILY));
+  while (use > 0) { const left = price - use * DAILY; if (left <= 0 || left >= 50) break; use--; }
+  return { use, pay: Math.max(0, price - use * DAILY) };
+}
+
+export const SUPPORT = { phone: "08122330375", email: "kobodesk@gmail.com" };
+export const REFEREE_BONUS_DAYS = 7; // keep in sync with REFEREE_BONUS_DAYS on the server
