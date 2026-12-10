@@ -10,7 +10,7 @@ export function range(p) {
 export function line(S, e) {
   const it = S.stock.find((x) => x.id === e.itemId);
   return `${e.date} ${e.type === "expense" ? "−" : "+"}${ngn(e.amount)} ${
-    e.type === "debt" ? "Credit(" + (e.paid ? "paid" : "owing") + ") " + (e.party || "") : e.type === "sale" ? "Sale" : "Expense"
+    e.type === "debt" ? "Credit(" + (e.paid ? "paid" : "owing") + ") " + (e.party || "") : e.type === "sale" ? "Sale" + (e.party ? " to " + e.party : "") : "Expense"
   }${it && e.qty ? " · " + it.name + " x" + e.qty : ""}${e.note ? " · " + e.note : ""} [${e.method === "transfer" ? "Transfer" : "Cash"}${e.by ? ", " + e.by : ""}]`;
 }
 

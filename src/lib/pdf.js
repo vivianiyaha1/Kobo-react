@@ -53,12 +53,22 @@ export async function jpgPdf(cs) {
   return new Blob(parts, { type: "application/pdf" });
 }
 
-export async function savePdf(b, name) {
-  const f = new File([b], name, { type: "application/pdf" });
-  if (navigator.canShare && navigator.canShare({ files: [f] })) {
-    try { await navigator.share({ files: [f], title: name }); return; } catch (e) { if (e.name === "AbortError") return; }
-  }
+export function downloadBlob(b, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+
+/** Opens the phone's share sheet with a file. Returns false when the device cannot share files (caller should fall back). */
+export async function shareFile(b, name, title, text) {
+  const f = new File([b], name, { type: b.type });
+  if (!(navigator.canShare && navigator.canShare({ files: [f] }))) return false;
+  try { await navigator.share({ files: [f], title, text }); } catch (e) { if (e.name !== "AbortError") throw e; }
+  return true;
+}
+
+/** Reports: share the PDF where possible, otherwise download it. */
+export async function savePdf(b, name) {
+  if (await shareFile(b, name, name)) return;
+  downloadBlob(b, name);
 }
